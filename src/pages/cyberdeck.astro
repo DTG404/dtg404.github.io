@@ -650,13 +650,25 @@ import Header from '../components/Header.astro';
 <script>
 (function() {
   // ── Configuration ──
-  var AUTH_TOKEN = '96484cb238e2d3b7ca23f6c4629c0e3b2ba0bacb79bffd138398d03ca59c33e6';
+  var TOKEN_STORAGE_KEY = 'cyberdeck-auth-token';
   var WS_URLS = ['wss://srv1630958.tail1d4119.ts.net/'];
   var RECONNECT_DELAY = 3000;
   var ws = null;
   var reconnectTimer = null;
   var urlIndex = 0;
   var lastMood = null;
+
+  function getAuthToken() {
+    var token = sessionStorage.getItem('cyberdeck-auth-token');
+    if (!token) {
+      token = window.prompt('Cyberdeck access token');
+      if (!token) return null;
+      token = token.trim();
+      if (!token) return null;
+      sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
+    }
+    return token;
+  }
 
   // ── Mood → Color mapping ──
   var MOOD_COLORS = {
@@ -1406,6 +1418,13 @@ import Header from '../components/Header.astro';
   function connect() {
     if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
 
+    var authToken = getAuthToken();
+    if (!authToken) {
+      setStatus('disconnected');
+      statusEl.textContent = 'authentication required; reload to retry';
+      return;
+    }
+
     if (urlIndex >= WS_URLS.length) {
       setStatus('disconnected');
       statusEl.textContent = 'connection failed';
@@ -1421,7 +1440,7 @@ import Header from '../components/Header.astro';
     ws.onopen = function() {
       setStatus('connected');
       urlIndex = 0;
-      ws.send(JSON.stringify({ token: AUTH_TOKEN }));
+      ws.send(JSON.stringify({ token: authToken }));
     };
 
     ws.onmessage = function(event) {
@@ -1431,9 +1450,14 @@ import Header from '../components/Header.astro';
       } catch (e) {}
     };
 
-    ws.onclose = function() {
+    ws.onclose = function(event) {
       setStatus('disconnected');
       ws = null;
+      if (event.code === 4001) {
+        sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+        statusEl.textContent = 'authentication failed; reload to retry';
+        return;
+      }
       urlIndex++;
       reconnectTimer = setTimeout(connect, 1000);
     };

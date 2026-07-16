@@ -323,7 +323,7 @@ import Header from '../components/Header.astro';
 
 <script is:global>
 (function() {
-  var AUTH_TOKEN = '96484cb238e2d3b7ca23f6c4629c0e3b2ba0bacb79bffd138398d03ca59c33e6';
+  var TOKEN_STORAGE_KEY = 'cyberdeck-auth-token';
   var WS_URLS = [
     'wss://srv1630958.tail1d4119.ts.net/'
   ];
@@ -331,6 +331,18 @@ import Header from '../components/Header.astro';
   var ws = null;
   var reconnectTimer = null;
   var urlIndex = 0;
+
+  function getAuthToken() {
+    var token = sessionStorage.getItem('cyberdeck-auth-token');
+    if (!token) {
+      token = window.prompt('Cyberdeck access token');
+      if (!token) return null;
+      token = token.trim();
+      if (!token) return null;
+      sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
+    }
+    return token;
+  }
 
   var MOOD_COLORS = {
     wired: '#00f0ff', restless: '#ff00e5', tired: '#ffb347',
@@ -342,6 +354,13 @@ import Header from '../components/Header.astro';
   function el(id) { return document.getElementById(id); }
 
   function connect() {
+    var authToken = getAuthToken();
+    if (!authToken) {
+      el('conn-status').textContent = 'authentication required; reload to retry';
+      el('conn-status').style.color = 'var(--text-tertiary)';
+      return;
+    }
+
     if (urlIndex >= WS_URLS.length) {
       urlIndex = 0;
       el('conn-status').textContent = 'offline (retry in 10s)';
@@ -354,7 +373,7 @@ import Header from '../components/Header.astro';
 
     ws.onopen = function() {
       urlIndex = 0;
-      ws.send(JSON.stringify({ token: AUTH_TOKEN }));
+      ws.send(JSON.stringify({ token: authToken }));
       el('conn-status').textContent = 'connected - live';
       el('conn-status').style.color = 'var(--green)';
     };
@@ -368,10 +387,15 @@ import Header from '../components/Header.astro';
       } catch(e) {}
     };
 
-    ws.onclose = function() {
+    ws.onclose = function(event) {
       el('conn-status').textContent = 'disconnected';
       el('conn-status').style.color = 'var(--text-tertiary)';
       ws = null;
+      if (event.code === 4001) {
+        sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+        el('conn-status').textContent = 'authentication failed; reload to retry';
+        return;
+      }
       urlIndex++;
       reconnectTimer = setTimeout(connect, Math.min(RECONNECT_DELAY * (urlIndex + 1), 10000));
     };
